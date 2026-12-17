@@ -49,7 +49,9 @@ class NutanixHostSerializer(ValidatedModelSerializer):
         model = NutanixHost
         fields = (
             'id', 'url', 'display_url', 'display', 'cluster', 'uuid', 'name', 'serial',
-            'ip_address', 'netbox_device', 'last_synced', 'created', 'last_updated',
+            'ip_address', 'cpu_model', 'cpu_cores', 'cpu_sockets', 'memory_mib',
+            'disk_count', 'disk_bytes', 'netbox_device', 'last_synced', 'created',
+            'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'name', 'uuid')
 

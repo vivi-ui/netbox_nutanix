@@ -35,7 +35,9 @@ class NutanixHostTable(NetBoxTable):
     class Meta(NetBoxTable.Meta):
         model = NutanixHost
         fields = (
-            'pk', 'name', 'cluster', 'uuid', 'serial', 'ip_address', 'netbox_device', 'last_synced',
+            'pk', 'name', 'cluster', 'uuid', 'serial', 'ip_address', 'cpu_model',
+            'cpu_cores', 'cpu_sockets', 'memory_mib', 'disk_count', 'disk_bytes',
+            'netbox_device', 'last_synced',
         )
         default_columns = (
             'name', 'cluster', 'serial', 'ip_address', 'netbox_device', 'last_synced',

@@ -17,7 +17,7 @@ tracked over time, and runs synchronization as a background job.
 
 | Component | Version |
 |-----------|---------|
-| NetBox    | 4.4 – 4.6 |
+| NetBox    | 4.4 – 4.7 |
 | Python    | 3.10+ |
 
 ## Installation
