@@ -114,6 +114,47 @@ class SyncReconciliationTestCase(TestCase):
             ).exists()
         )
 
+    def test_sync_host_assigns_cluster_from_endpoint(self):
+        cluster_type = ClusterType.objects.create(name='Nutanix', slug='nutanix')
+        self.endpoint.cluster = VirtualizationCluster.objects.create(
+            name='vc-host', type=cluster_type
+        )
+        self.endpoint.save()
+
+        data = {
+            'uuid': '77777777-7777-7777-7777-777777777777',
+            'name': 'node-cluster',
+            'interfaces': [],
+        }
+        self.sync._sync_host(data)
+
+        device = Device.objects.get(name='node-cluster')
+        self.assertEqual(device.cluster, self.endpoint.cluster)
+
+    def test_sync_host_stores_resources(self):
+        data = {
+            'uuid': '88888888-8888-8888-8888-888888888888',
+            'name': 'node-res',
+            'cpu_model': 'Intel(R) Xeon(R) Gold 6434',
+            'cpu_cores': 16,
+            'cpu_sockets': 2,
+            'memory_mib': 1031255,
+            'disk_count': 8,
+            'disk_bytes': 8 * 1024 ** 3,
+            'interfaces': [],
+        }
+        self.sync._sync_host(data)
+
+        record = NutanixHost.objects.get(uuid=data['uuid'])
+        self.assertEqual(record.cpu_model, 'Intel(R) Xeon(R) Gold 6434')
+        self.assertEqual(record.cpu_cores, 16)
+        self.assertEqual(record.cpu_sockets, 2)
+        self.assertEqual(record.memory_mib, 1031255)
+        self.assertEqual(record.disk_count, 8)
+        self.assertEqual(record.disk_bytes, 8 * 1024 ** 3)
+        self.assertIsNotNone(record.memory_gib)
+        self.assertIsNotNone(record.disk_gib)
+
     def test_sync_vm_creates_interfaces_ips_and_disks(self):
         cluster_type = ClusterType.objects.create(name='Nutanix', slug='nutanix')
         self.endpoint.cluster = VirtualizationCluster.objects.create(

@@ -149,6 +149,10 @@ class NutanixSynchronizer:
             device.device_type = device_type
             device.role = self._get_device_role()
             device.site = self.endpoint.site
+            # Associate the host with the virtualization cluster configured on the
+            # endpoint so it shows up under that cluster's devices.
+            if self.endpoint.cluster is not None:
+                device.cluster = self.endpoint.cluster
             device.status = 'active'
             if self.endpoint.tenant:
                 device.tenant = self.endpoint.tenant
@@ -160,6 +164,12 @@ class NutanixSynchronizer:
             record.name = name
             record.serial = data.get('serial') or ''
             record.ip_address = data.get('ip_address') or None
+            record.cpu_model = data.get('cpu_model') or ''
+            record.cpu_cores = data.get('cpu_cores')
+            record.cpu_sockets = data.get('cpu_sockets')
+            record.memory_mib = data.get('memory_mib')
+            record.disk_count = data.get('disk_count')
+            record.disk_bytes = data.get('disk_bytes')
             record.netbox_device = device
             record.last_synced = timezone.now()
             record.save()

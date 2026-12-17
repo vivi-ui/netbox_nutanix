@@ -32,6 +32,35 @@
   </div>
   <div class="col col-md-6">
     <div class="card">
+      <h5 class="card-header">Resources</h5>
+      <table class="table table-hover attr-table">
+        <tr>
+          <th scope="row">CPU model</th>
+          <td>{{ object.cpu_model|placeholder }}</td>
+        </tr>
+        <tr>
+          <th scope="row">CPU sockets</th>
+          <td>{{ object.cpu_sockets|placeholder }}</td>
+        </tr>
+        <tr>
+          <th scope="row">CPU cores</th>
+          <td>{{ object.cpu_cores|placeholder }}</td>
+        </tr>
+        <tr>
+          <th scope="row">Memory</th>
+          <td>{% if object.memory_mib %}{{ object.memory_mib }} MiB ({{ object.memory_gib }} GiB){% else %}{{ ''|placeholder }}{% endif %}</td>
+        </tr>
+        <tr>
+          <th scope="row">Disks</th>
+          <td>{{ object.disk_count|placeholder }}</td>
+        </tr>
+        <tr>
+          <th scope="row">Disk capacity</th>
+          <td>{% if object.disk_bytes %}{{ object.disk_bytes }} B ({{ object.disk_gib }} GiB){% else %}{{ ''|placeholder }}{% endif %}</td>
+        </tr>
+      </table>
+    </div>
+    <div class="card">
       <h5 class="card-header">NetBox</h5>
       <table class="table table-hover attr-table">
         <tr>

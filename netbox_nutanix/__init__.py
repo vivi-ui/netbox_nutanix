@@ -10,7 +10,7 @@ class NutanixSyncConfig(PluginConfig):
     author_email = 'support@monkeycode-ai.com'
     base_url = 'nutanix'
     min_version = '4.4.0'
-    max_version = '4.6.99'
+    max_version = '4.7.99'
     default_settings = {
         # 0 disables the periodic background sync
         'sync_interval': 0,

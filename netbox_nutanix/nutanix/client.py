@@ -30,6 +30,8 @@ V3_KINDS = {
     'vms': 'vm',
     'clusters': 'cluster',
     'images': 'image',
+    'disks': 'disk',
+    'rackable_units': 'rackable_unit',
 }
 
 
@@ -125,7 +127,40 @@ class NutanixClient:
         if self.deployment == 'pe':
             data = self._request('GET', 'hosts') or {}
             return [self._normalize_pe_host(e) for e in (data.get('entities') or [])]
-        return [self._normalize_pc_host(e) for e in self._list_v3('hosts')]
+        disk_size_map = self._disk_size_map()
+        hosts = []
+        for entity in self._list_v3('hosts'):
+            # Prism Central exposes its own controller VM as a nameless host entry
+            # (``block_model`` is the literal "null"). Skip these so we never create
+            # a phantom NetBox device for the PC appliance itself.
+            status = entity.get('status') or {}
+            spec = entity.get('spec') or {}
+            if not (self._clean_text(status.get('name')) or self._clean_text(spec.get('name'))):
+                logger.debug("Skipping nameless Nutanix host entry %s", (entity.get('metadata') or {}).get('uuid'))
+                continue
+            hosts.append(self._normalize_pc_host(entity, disk_size_map))
+        return hosts
+
+    def _disk_size_map(self):
+        """Return a mapping of physical disk UUID to size in bytes (best effort)."""
+        sizes = {}
+        try:
+            for entity in self._list_v3('disks'):
+                metadata = entity.get('metadata') or {}
+                spec = entity.get('spec') or {}
+                status = entity.get('status') or {}
+                resources = self._merge_resources(spec.get('resources'), status.get('resources'))
+                uuid = metadata.get('uuid')
+                size = None
+                for key in ('disk_size_bytes', 'size_bytes', 'disk_size_in_bytes', 'size'):
+                    size = self._to_int(resources.get(key))
+                    if size is not None:
+                        break
+                if uuid and size is not None:
+                    sizes[uuid] = size
+        except Exception as e:  # noqa: BLE001 - capacity is best effort
+            logger.warning(f"Unable to retrieve Nutanix disks for host capacity: {e}")
+        return sizes
 
     def list_vms(self):
         """Return a normalized list of virtual machines."""
@@ -262,34 +297,93 @@ class NutanixClient:
             })
         return normalized
 
-    def _normalize_pc_host(self, entity):
+    @staticmethod
+    def _clean_text(value):
+        """
+        Return a usable string, or ``None`` when the API reports a placeholder such
+        as ``"null"``/``"none"`` or an empty value.
+        """
+        if value is None:
+            return None
+        text = str(value).strip()
+        if not text or text.lower() in ('null', 'none'):
+            return None
+        return text
+
+    @staticmethod
+    def _to_int(value):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+    def _normalize_pc_host(self, entity, disk_size_map=None):
         metadata = entity.get('metadata') or {}
         spec = entity.get('spec') or {}
         status = entity.get('status') or {}
         resources = self._merge_resources(spec.get('resources'), status.get('resources'))
         controller_vm = resources.get('controller_vm') or {}
+        block = resources.get('block') or {}
+        # Prism Central v3 exposes the node hardware model under ``resources.block``.
+        # The CPU model must never be used as the device type.
+        model = (
+            self._clean_text(block.get('block_model'))
+            or self._clean_text(resources.get('block_model'))
+            or self._clean_text(resources.get('node_model'))
+            or self._clean_text(resources.get('model'))
+        )
+
+        disk_refs = resources.get('host_disks_reference_list') or []
+        disk_uuids = [
+            ref.get('uuid')
+            for ref in disk_refs
+            if isinstance(ref, dict) and ref.get('uuid')
+        ]
+        disk_bytes = None
+        if disk_size_map:
+            sizes = [disk_size_map[u] for u in disk_uuids if u in disk_size_map]
+            if sizes:
+                disk_bytes = sum(sizes)
+
         return {
             'uuid': metadata.get('uuid'),
             'name': status.get('name') or spec.get('name') or metadata.get('uuid'),
             'serial': resources.get('serial') or resources.get('serial_number'),
-            'model': resources.get('cpu_model') or resources.get('model'),
+            'model': model,
             'ip_address': (
                 resources.get('ip')
                 or resources.get('hypervisor_address')
                 or controller_vm.get('ip')
             ),
             'cluster_uuid': (status.get('cluster_reference') or {}).get('uuid'),
+            'cpu_model': self._clean_text(resources.get('cpu_model')),
+            'cpu_cores': self._to_int(resources.get('num_cpu_cores')),
+            'cpu_sockets': self._to_int(resources.get('num_cpu_sockets')),
+            'memory_mib': self._to_int(resources.get('memory_capacity_mib')),
+            'disk_count': len(disk_uuids) or None,
+            'disk_bytes': disk_bytes,
             'interfaces': self._normalize_interfaces(resources),
         }
 
     def _normalize_pe_host(self, entity):
+        memory_bytes = self._to_int(entity.get('memory_capacity_in_bytes'))
+        memory_mib = memory_bytes // (1024 ** 2) if memory_bytes else None
         return {
             'uuid': entity.get('uuid'),
             'name': entity.get('name') or entity.get('uuid'),
             'serial': entity.get('serial'),
-            'model': entity.get('cpu_model') or entity.get('model'),
+            'model': (
+                self._clean_text(entity.get('block_model'))
+                or self._clean_text(entity.get('model'))
+            ),
             'ip_address': entity.get('ip') or entity.get('hypervisor_address'),
             'cluster_uuid': entity.get('cluster_uuid'),
+            'cpu_model': self._clean_text(entity.get('cpu_model')),
+            'cpu_cores': self._to_int(entity.get('num_cpu_cores')),
+            'cpu_sockets': self._to_int(entity.get('num_cpu_sockets')),
+            'memory_mib': memory_mib if memory_mib is not None else self._to_int(entity.get('memory_mb')),
+            'disk_count': None,
+            'disk_bytes': None,
             'interfaces': self._normalize_interfaces(entity),
         }
 

@@ -71,7 +71,14 @@ class NormalizationTestCase(SimpleTestCase):
             'spec': {'name': 'node-1', 'resources': {'serial': 'ABC123'}},
             'status': {
                 'name': 'node-1',
-                'resources': {'cpu_model': 'Intel Xeon', 'ip': '10.0.0.5'},
+                'resources': {
+                    'block': {
+                        'block_model': 'NX-8150-G9',
+                        'block_serial_number': '25SH5S060468',
+                    },
+                    'cpu_model': 'Intel(R) Xeon(R) Gold 6434',
+                    'ip': '10.0.0.5',
+                },
                 'cluster_reference': {'uuid': 'cluster-1'},
             },
         }
@@ -79,8 +86,105 @@ class NormalizationTestCase(SimpleTestCase):
         self.assertEqual(host['uuid'], 'host-1')
         self.assertEqual(host['name'], 'node-1')
         self.assertEqual(host['serial'], 'ABC123')
-        self.assertEqual(host['model'], 'Intel Xeon')
+        # The device type is derived from the hardware model, never the CPU model.
+        self.assertEqual(host['model'], 'NX-8150-G9')
+        self.assertNotEqual(host['model'], 'Intel(R) Xeon(R) Gold 6434')
         self.assertEqual(host['ip_address'], '10.0.0.5')
+
+    def test_pc_host_model_treats_null_placeholder_as_missing(self):
+        entity = {
+            'metadata': {'uuid': 'host-2'},
+            'spec': {},
+            'status': {
+                'name': None,
+                'resources': {
+                    'block': {'block_model': 'null', 'block_serial_number': 'null'},
+                    'controller_vm': {'ip': '172.17.83.119'},
+                },
+            },
+        }
+        host = self.client._normalize_pc_host(entity)
+        self.assertIsNone(host['model'])
+
+    def test_pc_host_resources_extracted(self):
+        entity = {
+            'metadata': {'uuid': 'host-1'},
+            'spec': {},
+            'status': {
+                'name': 'node-1',
+                'resources': {
+                    'block': {'block_model': 'NX-8150-G9'},
+                    'cpu_model': 'Intel(R) Xeon(R) Gold 6434',
+                    'num_cpu_cores': 16,
+                    'num_cpu_sockets': 2,
+                    'memory_capacity_mib': 1031255,
+                    'host_disks_reference_list': [
+                        {'kind': 'disk', 'uuid': 'd1'},
+                        {'kind': 'disk', 'uuid': 'd2'},
+                        {'kind': 'disk', 'uuid': 'd3'},
+                    ],
+                },
+            },
+        }
+        host = self.client._normalize_pc_host(entity, {'d1': 100, 'd2': 200})
+        self.assertEqual(host['cpu_model'], 'Intel(R) Xeon(R) Gold 6434')
+        self.assertEqual(host['cpu_cores'], 16)
+        self.assertEqual(host['cpu_sockets'], 2)
+        self.assertEqual(host['memory_mib'], 1031255)
+        self.assertEqual(host['disk_count'], 3)
+        self.assertEqual(host['disk_bytes'], 300)
+
+    def test_disk_size_map(self):
+        disks = [
+            {'metadata': {'uuid': 'd1'}, 'status': {'resources': {'disk_size_bytes': 500}}},
+            {'metadata': {'uuid': 'd2'}, 'status': {'resources': {'size': 700}}},
+        ]
+        with patch.object(self.client, '_list_v3', return_value=disks):
+            sizes = self.client._disk_size_map()
+        self.assertEqual(sizes, {'d1': 500, 'd2': 700})
+
+    def test_list_hosts_aggregates_disk_capacity(self):
+        host = {
+            'metadata': {'uuid': 'h1'},
+            'spec': {},
+            'status': {
+                'name': 'n1',
+                'resources': {
+                    'host_disks_reference_list': [{'uuid': 'd1'}, {'uuid': 'd2'}],
+                },
+            },
+        }
+        disks = [
+            {'metadata': {'uuid': 'd1'}, 'status': {'resources': {'disk_size_bytes': 100}}},
+            {'metadata': {'uuid': 'd2'}, 'status': {'resources': {'disk_size_bytes': 200}}},
+        ]
+
+        def fake_list(collection):
+            return disks if collection == 'disks' else [host]
+
+        with patch.object(self.client, '_list_v3', side_effect=fake_list):
+            hosts = self.client.list_hosts()
+        self.assertEqual(hosts[0]['disk_bytes'], 300)
+        self.assertEqual(hosts[0]['disk_count'], 2)
+
+    def test_list_hosts_skips_nameless_controller_vm(self):
+        phantom = {
+            'metadata': {'uuid': 'pc-self'},
+            'spec': {},
+            'status': {'name': None, 'resources': {'block': {'block_model': 'null'}}},
+        }
+        real = {
+            'metadata': {'uuid': 'h1'},
+            'spec': {},
+            'status': {'name': 'node-1', 'resources': {}},
+        }
+
+        def fake_list(collection):
+            return [] if collection == 'disks' else [phantom, real]
+
+        with patch.object(self.client, '_list_v3', side_effect=fake_list):
+            hosts = self.client.list_hosts()
+        self.assertEqual([h['uuid'] for h in hosts], ['h1'])
 
     def test_pc_host_normalization_fallbacks(self):
         entity = {
@@ -100,6 +204,21 @@ class NormalizationTestCase(SimpleTestCase):
         self.assertEqual(host['serial'], 'HM251S008729')
         self.assertEqual(host['ip_address'], '172.17.83.16')
         self.assertEqual(host['interfaces'], [])
+
+    def test_pe_host_normalization_uses_hardware_model(self):
+        client = NutanixClient('https://pe.example.com:9440', 'u', 'p', deployment='pe')
+        entity = {
+            'uuid': 'host-2',
+            'name': 'node-2',
+            'serial': 'PE123',
+            'block_model': 'NX-1065S',
+            'cpu_model': 'Intel Xeon Gold 6130',
+            'ip': '10.0.0.6',
+        }
+        host = client._normalize_pe_host(entity)
+        self.assertEqual(host['serial'], 'PE123')
+        self.assertEqual(host['model'], 'NX-1065S')
+        self.assertNotEqual(host['model'], 'Intel Xeon Gold 6130')
 
     def test_pe_vm_normalization(self):
         client = NutanixClient('https://pe.example.com:9440', 'u', 'p', deployment='pe')

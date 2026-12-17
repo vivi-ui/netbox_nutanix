@@ -153,6 +153,36 @@ class NutanixHost(NetBoxModel):
         blank=True,
         null=True,
     )
+    cpu_model = models.CharField(
+        verbose_name=_('CPU model'),
+        max_length=200,
+        blank=True,
+    )
+    cpu_cores = models.PositiveIntegerField(
+        verbose_name=_('CPU cores'),
+        blank=True,
+        null=True,
+    )
+    cpu_sockets = models.PositiveIntegerField(
+        verbose_name=_('CPU sockets'),
+        blank=True,
+        null=True,
+    )
+    memory_mib = models.PositiveBigIntegerField(
+        verbose_name=_('memory (MiB)'),
+        blank=True,
+        null=True,
+    )
+    disk_count = models.PositiveIntegerField(
+        verbose_name=_('disk count'),
+        blank=True,
+        null=True,
+    )
+    disk_bytes = models.PositiveBigIntegerField(
+        verbose_name=_('disk capacity (bytes)'),
+        blank=True,
+        null=True,
+    )
     netbox_device = models.OneToOneField(
         to='dcim.Device',
         on_delete=models.SET_NULL,
@@ -177,6 +207,18 @@ class NutanixHost(NetBoxModel):
 
     def get_absolute_url(self):
         return reverse('plugins:netbox_nutanix:nutanixhost', args=[self.pk])
+
+    @property
+    def memory_gib(self):
+        if self.memory_mib is None:
+            return None
+        return round(self.memory_mib / 1024, 2)
+
+    @property
+    def disk_gib(self):
+        if self.disk_bytes is None:
+            return None
+        return round(self.disk_bytes / (1024 ** 3), 2)
 
 
 class NutanixVirtualMachine(NetBoxModel):
